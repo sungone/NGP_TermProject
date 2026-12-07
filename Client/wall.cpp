@@ -158,7 +158,6 @@ void Wall::init()
 			random_num[i][j] = dis(gen);
 		}
 	}
-	emptyIdx.clear();
 }
 
 void Wall::WallReset()
@@ -180,9 +179,7 @@ void Wall::WallReset()
 			random_num[i][j] = dis(gen);
 		}
 	}
-	emptyIdx.clear();
 	cur_idx = 0;
-	crashCnt = false;
 }
 
 void Wall::render(GLuint shaderProgramID)
@@ -203,42 +200,17 @@ Cube Wall::getCube(int i, int j)
 
 void Wall::moveWall()
 {
-	bool finalBlock = false;
+	// 다음 웨이브 생성은 서버가 담당 -> Client::BlockCreateReceive 에서 벽을 리셋함
 	for (int i = 0; i < 3; ++i)
 	{
 		for (int j = 0; j < 3; ++j)
 		{
 			cube[i][j].moveCube();
-
-			if (cube[i][j].moveFinal())
-			{
-				finalBlock = true;
-				if (finalBlock)
-					break;
-			}
 		}
-		if (finalBlock)
-			break;
-	}
-	if (finalBlock && client._clientMaster)
-	{
-		++cur_idx;
-		cout << "현재 Wave : " << cur_idx << endl;
-		player.crashOnce = false;
-		wall.emptyIdx.clear();
-
-		for (int i = 0; i < 3; ++i) {
-			for (int j = 0; j < 3; ++j) {
-				cube[i][j].reset();
-				cube[i][j].setPosX(0.3f * j);
-				cube[i][j].setPosY(0.3f * i);
-				makeWall(i, j, cur_idx);
-			}
-		}
-		client.BlockCreate();
 	}
 }
 
+// 벽 모양만 만든다. 부딪힐 수 있는 칸 계산과 충돌 판정은 서버(GameRules::ComputeBlockedCells / IsHit)가 담당
 void Wall::makeWall(int i, int j, int cur_idx)
 {
 
@@ -250,24 +222,10 @@ void Wall::makeWall(int i, int j, int cur_idx)
 		}
 		else if (0 == i) 
 		{
-			if (2 == j) 
+			// 맨 아랫줄 세 칸이 모두 막히면 0번 칸을 비움
+			if (2 == j and 0 != random_num[i + cur_idx][0] % 2 and 0 != random_num[i + cur_idx][1] % 2)
 			{
-				if (0 != random_num[i + cur_idx][0] % 2 and 0 != random_num[i + cur_idx][1] % 2) 
-				{
-					int empty = 0;
-					cube[0][empty].changeEmpty();
-
-					emptyIdx.erase(emptyIdx.begin() + empty);
-					emptyIdx.push_back(vec2(0, 2));
-				}
-				else
-				{
-					emptyIdx.push_back(vec2(0, 2));
-				}
-			}
-			else
-			{
-				emptyIdx.push_back(vec2(0, j));
+				cube[0][0].changeEmpty();
 			}
 		}
 	}
@@ -278,23 +236,14 @@ void Wall::makeWall(int i, int j, int cur_idx)
 		if (random_num[i + cur_idx][j] % 3 == 0) // Red
 		{
 			cube[i][j].changeRed(); 
-
-			if (0 == i)
-				emptyIdx.push_back(vec2(0, j));
 		}
 		else if (random_num[i + cur_idx][j] % 3 == 1) // Green
 		{
 			cube[i][j].changeGreen();
-
-			if (0 == i)
-				emptyIdx.push_back(vec2(1, j));
 		}
 		else if (random_num[i + cur_idx][j] % 3 == 2) // Blue
 		{
 			cube[i][j].changeBlue();
-
-			if (0 == i)
-				emptyIdx.push_back(vec2(2, j));
 		}
 	}
 
@@ -303,33 +252,15 @@ void Wall::makeWall(int i, int j, int cur_idx)
 		if (random_num[i + cur_idx][j] % 2 == 0) // Cube Size 작게 만듬
 		{
 			cube[i][j].change_SmallSize();
-
-			if (0 == i)
-				emptyIdx.push_back(vec2(0, j));
 		}
 
 		else if (0 == i) 
 		{
 
-			if (2 == j) 
+			// 맨 아랫줄 세 칸이 모두 높으면 0번 칸을 낮춤
+			if (2 == j and 0 != random_num[i + cur_idx][0] % 2 and 0 != random_num[i + cur_idx][1] % 2)
 			{
-				if (0 != random_num[i + cur_idx][0] % 2 and 0 != random_num[i + cur_idx][1] % 2) 
-				{
-					int empty = 0;
-					cube[0][empty].change_SmallSize();
-
-					emptyIdx.erase(emptyIdx.begin() + empty);
-					emptyIdx.push_back(vec2(1, 2));
-
-				}
-				else
-				{
-					emptyIdx.push_back(vec2(1, 2));
-				}
-			}
-			else
-			{
-				emptyIdx.push_back(vec2(1, j));
+				cube[0][0].change_SmallSize();
 			}
 		}
 	}

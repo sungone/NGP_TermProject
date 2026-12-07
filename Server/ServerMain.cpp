@@ -24,7 +24,7 @@ int main()
 		sessionManager.PrintClinetInfo(clientSocket, "클라이언트가 연결되었습니다.");
 		sessionManager.PushClient(clientSocket);
 
-		ThreadManager::Launch([&sessionManager, &clientSocket]()
+		ThreadManager::Launch([&sessionManager, clientSocket]()
 			{
 			sessionManager.PacketDecode(clientSocket);
 			});

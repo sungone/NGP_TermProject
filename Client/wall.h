@@ -37,9 +37,7 @@ private:
 public:
 	Cube cube[3][3];
 	int	random_num[36][3];
-	vector<vec2> emptyIdx /*= { {0,0},{0,1},{0,2} }*/;
 	int cur_idx{};
-	int crashCnt{};
 public:
 	void init();
 	void WallReset();

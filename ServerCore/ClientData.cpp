@@ -28,9 +28,6 @@ GLuint windowHeight{ 800 };
 bool hpBarSet[2]{};
 int hp = 0;
 
-// 충돌
-bool plSizeChange{};
-
 // 조명
 CLight light;
 CLight light2;

@@ -60,28 +60,47 @@ void Client::PacketDecode()
 {
 	MYCMD cmd;
 
-	while (::recv(_connectedSocket, (char*)&cmd, sizeof(MYCMD), MSG_WAITALL) > 0)
+	while (::recv(_connectedSocket, (char*)&cmd, sizeof(MYCMD), MSG_WAITALL) == sizeof(MYCMD))
 	{
 		switch (cmd.Code) // 명령부의 해석에 따라 
 		{
 		case ENUM::Connect:
-			RecvConnect(cmd);
+			RecvConnect(cmd); // init() 이 ID를 바로 써야 해서 즉시 반영
 			break;
 		case ENUM::StartGame: //3명이 모임
-			RecvStartGame();
+			Post([this]() { RecvStartGame(); });
 			break;
 		case ENUM::DisConnectClientInfo:
-			DisConnectClientInfo(cmd.ClientID, cmd.IsClientMaster);
+		{
+			int id = cmd.ClientID;
+			Post([this, id]() { DisConnectClientInfo(id); });
 			break;
+		}
 		case ENUM::ClientInfoData:
-			ClientInfoData(cmd);
+		{
+			ClientInfoPacket cInfo;
+			if (!RecvBody(cInfo))
+				break;
+			int id = cmd.ClientID;
+			Post([this, id, cInfo]() { ClientInfoData(id, cInfo); });
 			break;
+		}
 		case ENUM::BlockDataRecv:
-			BlockCreateReceive();
+		{
+			auto info = make_shared<BlockCreateInfo>();
+			if (!RecvBody(*info))
+				break;
+			Post([this, info]() { BlockCreateReceive(*info); });
 			break;
-		case ENUM::HPSync:
-			HpUpdate();
+		}
+		case ENUM::CollisionResult:
+		{
+			CollisionResultInfo info;
+			if (!RecvBody(info))
+				break;
+			Post([this, info]() { CollisionResultReceive(info); });
 			break;
+		}
 		default:
 			/*ErrorHandler("알수없는 명령어 수신했습니다.");*/
 			break;
@@ -91,6 +110,24 @@ void Client::PacketDecode()
 
 	puts("수신 스레드가 끝났습니다.");
 
+}
+
+void Client::Post(function<void()> task)
+{
+	lock_guard<mutex> guard(_taskLock);
+	_tasks.push_back(std::move(task));
+}
+
+void Client::ProcessPackets()
+{
+	vector<function<void()>> tasks;
+	{
+		lock_guard<mutex> guard(_taskLock);
+		tasks.swap(_tasks);
+	}
+
+	for (auto& task : tasks)
+		task();
 }
 
 void Client::SendConnect()
@@ -117,11 +154,6 @@ void Client::SendStartGame()
 	cmd.Size = 0;
 	cmd.ClientID = _clientID;
 
-	if (_clientID == 1)
-		_clientMaster = true;
-	else
-		_clientMaster = false;
-
 	::send(_connectedSocket, (char*)&cmd, sizeof(cmd), 0);
 }
 
@@ -129,6 +161,11 @@ void Client::RecvStartGame()
 {
 	std::cout << "매칭 준비가 완료되었습니다!" << "\n";
 	screen.ChangeScene(E::HP100);
+
+	// 서버와 같은 규칙으로 ID별 시작 위치 지정 (서버도 이 위치로 판정 시작)
+	player.SetStartPosX(GameRules::StartPosX(_clientID));
+	for (auto& [id, viewer] : viewerPlayer)
+		viewer->setPosX(GameRules::StartPosX(id));
 }
 
 
@@ -152,55 +189,12 @@ void Client::InitViewerPlayer(int MyClientID)
 	RemoveClientPlayer(MyClientID);
 }
 
-void Client::BlockCollision()
-{
-	//player.crashOnce = true;
-
-	MYCMD cmd;
-	cmd.Code = ENUM::BlockCollision;
-	cmd.ClientID = _clientID;
-
-	::send(_connectedSocket, (char*)&cmd, sizeof(cmd), 0);
-	// 블록 충돌 전송
-}
-
-void Client::BlockCreate()
-{
-	//player.crashOnce = false;
-	BlockCreateInfo info;
-
-	info.cur_idx = wall.cur_idx;
-
-	for (int i = 0; i < 3; i++)
-		for (int j = 0; j < 3; j++)
-		{
-			info.color[i][j][0] = wall.getCube(i, j).getColor().x;
-			info.color[i][j][1] = wall.getCube(i, j).getColor().y;
-			info.color[i][j][2] = wall.getCube(i, j).getColor().z;
-		}
-	for (int i = 0; i < 36; i++)
-		for (int j = 0; j < 3; j++)
-			info.random_num[i][j] = wall.random_num[i][j];
-	//info.activeBlock = wall.emptyIdx
-	MYCMD cmd;
-	cmd.Code = ENUM::BlockDataRecv;
-	cmd.Size = sizeof(BlockCreateInfo);
-	cmd.ClientID = _clientID;
-	cmd.IsClientMaster = true;
-
-	::send(_connectedSocket, (char*)&cmd, sizeof(cmd), 0);
-	::send(_connectedSocket, (char*)&info, sizeof(info), 0);
-	// 생성 전송
-}
-
-void Client::BlockCreateReceive()
+void Client::BlockCreateReceive(const BlockCreateInfo& info)
 {
 	player.crashOnce = false;
-	wall.emptyIdx.clear();
-	BlockCreateInfo info;
-	::recv(_connectedSocket, (char*)&info, sizeof(BlockCreateInfo), MSG_WAITALL);
 
 	wall.cur_idx = info.cur_idx;
+	cout << "현재 Wave : " << wall.cur_idx << endl;
 
 	for (int i = 0; i < 36; i++)
 		for (int j = 0; j < 3; j++)
@@ -219,28 +213,29 @@ void Client::BlockCreateReceive()
 		}
 }
 
-void Client::HpUpdate()
+void Client::CollisionResultReceive(const CollisionResultInfo& info)
 {
-	// hp 업데이트
-	HPInfo info;
-	::recv(_connectedSocket, (char*)&info, sizeof(HPInfo), MSG_WAITALL);
-
+	// 공유 HP 와 충돌 연출은 서버 판정 결과로만 갱신
 	hp = info.hp;
+
+	if (info.hit_mask & (1 << _clientID))
+	{
+		player.crashOnce = true;
+		cout << "Wave " << info.cur_idx << " 충돌! hp : " << hp << endl;
+	}
 }
 
-void Client::ClientInfoData(MYCMD& cmd)
+void Client::ClientInfoData(int ClientID, const ClientInfoPacket& cInfo)
 {
+	ViewerPlayer* pViewer = FindClientPlayer(ClientID);
+	if (pViewer == nullptr)
+		return;
 
-	ClientInfoPacket cInfo;
-
-	::recv(_connectedSocket, (char*)&cInfo, sizeof(ClientInfoPacket), MSG_WAITALL);
-
-	ViewerPlayer* pViewer = FindClientPlayer(cmd.ClientID);
 	updateViewerPosX(pViewer, cInfo.pos_x);
 	updateViewerColor(pViewer, cInfo.color_r, cInfo.color_g, cInfo.color_b);
 	updateViewerScale(pViewer, cInfo.scale_x, cInfo.scale_y);
 
-	cout << "클라이언트 " << cmd.ClientID << " 의 위치정보를 받음" << '\n';
+	cout << "클라이언트 " << ClientID << " 의 위치정보를 받음" << '\n';
 }
 
 void Client::updateViewerPosX(ViewerPlayer* pViewer, float PosX)
@@ -267,7 +262,6 @@ void Client::SendPlayerInfo()
 	cmd.Code = ENUM::ClientInfoData;
 	cmd.Size = sizeof(ClientInfoPacket);
 	cmd.ClientID = _clientID;
-	cmd.IsClientMaster = _clientMaster;
 
 	::send(_connectedSocket, (char*)&cmd, sizeof(cmd), 0);
 
@@ -331,37 +325,16 @@ void Client::DisConnectClient()
 	cmd.Code = ENUM::DisconnectClient;
 	cmd.Size = 0;
 	cmd.ClientID = _clientID;
-	cmd.IsClientMaster = _clientMaster;
 
 	::send(_connectedSocket, (char*)&cmd, sizeof(cmd), 0);
 
 };
 
-void Client::DisConnectClientInfo(int ClientID, bool isMaster)
+void Client::DisConnectClientInfo(int ClientID)
 {
 	std::cout << ClientID << " 접속 종료\n";
 
 	RemoveClientPlayer(ClientID);
-
-	if (isMaster)
-	{
-		auto iter = std::find_if(viewerPlayer.begin(), viewerPlayer.end(), [](const std::pair<int, ViewerPlayer*>& player) {
-			return player.second->isRender == true;
-		});
-		if (iter != viewerPlayer.end())
-		{
-			if (iter->first > client._clientID)
-			{
-				client._clientMaster = true;
-				cout << client._clientID << "번인 내가 마스터클라이언트를 위임받았다" << endl;
-			}
-		}
-		else
-		{
-			client._clientMaster = true;
-			cout << client._clientID << "번인 내가 마스터클라이언트를 위임받았다" << endl;
-		}
-	}
 }
 
 

@@ -1,5 +1,6 @@
 #pragma once
 #include "PacketStructer.h"
+#include "GameRules.h"
 class ViewerPlayer;
 
 class Client
@@ -22,31 +23,37 @@ public:
 	void InitViewerPlayer(int MyClientID);
 
 	void SendPlayerInfo(); // 다른 클라이언트와 동기화를 위해 서버로 현재 플레이어의 위치 , 색깔 , 크기 정보를 보내줌
-	void ClientInfoData(MYCMD& cmd); // 다른 클라이언트의 정보를 받으면 반영하는 함수
+	void ClientInfoData(int ClientID, const ClientInfoPacket& cInfo); // 다른 클라이언트의 정보를 받으면 반영하는 함수
 
 	void updateViewerPosX(ViewerPlayer* pViewer, float PosX);
 	void updateViewerColor(ViewerPlayer* pViewer, float r, float g, float b);
 	void updateViewerScale(ViewerPlayer* pViewer, float x, float y);
 
 	void DisConnectClient(); // 내 클라이언트의 접속을 끊는 함수
-	void DisConnectClientInfo(int ClientID, bool isMaster); // 다른 클라이언트의 접속을 끊는 함수
+	void DisConnectClientInfo(int ClientID); // 다른 클라이언트의 접속을 끊는 함수
 
 	void CreateClientPlayer(int ClientID); // 뷰어 클라이언트를 생성하는 함수
 	ViewerPlayer* FindClientPlayer(int ClientID); // 뷰어 클라이언트를 찾는 함수
 	void RemoveClientPlayer(int ClientID); // 뷰어 클라이언트를 없애는 함수
 	void Reset();
 
-	//아래는 구현해야함
-	void BlockCollision();
-	void BlockCreate();
-	void BlockCreateReceive();
-	void HpUpdate();
+	// 서버가 생성한 웨이브 / 서버가 판정한 충돌 결과 반영
+	void BlockCreateReceive(const BlockCreateInfo& info);
+	void CollisionResultReceive(const CollisionResultInfo& info);
+
+	// 수신 스레드는 패킷을 받아서 큐에 넣기만 하고, 렌더 스레드(update)에서 꺼내서 적용
+	void ProcessPackets();
 
 public:
 	int _clientID;
-	bool _clientMaster = false;
 
 private:
+	void Post(function<void()> task);
+	template<typename T>
+	bool RecvBody(T& body) { return ::recv(_connectedSocket, (char*)&body, sizeof(T), MSG_WAITALL) == sizeof(T); }
+
 	SOCKET _connectedSocket;
+	mutex _taskLock;
+	vector<function<void()>> _tasks;
 };
 

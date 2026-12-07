@@ -124,6 +124,12 @@ void Player::drawP(GLuint shaderProgramID)
 		glDisable(GL_BLEND);
 }
 
+void Player::SetStartPosX(float x)
+{
+	pos.x = x;
+	TextPos = -0.05f + x * 1.3f; // moveLeft/moveRight 와 같은 비율 (0.05 이동당 0.065)
+}
+
 void Player::moveLeft()
 {
 

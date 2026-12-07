@@ -132,6 +132,8 @@ int CFileIn::readObj(const char* fileName)
 			out_uvs.push_back(uv);
 		}
 	}
+
+	return true;
 }
 
 

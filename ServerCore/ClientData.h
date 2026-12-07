@@ -40,9 +40,6 @@ extern GLuint windowHeight;
 extern bool hpBarSet[2];
 extern int hp;
 
-// 충돌
-extern bool plSizeChange;
-
 // 조명
 extern CLight light;
 extern CLight light2;

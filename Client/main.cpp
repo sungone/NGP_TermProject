@@ -174,10 +174,6 @@ GLvoid keyboard(unsigned char key, int x, int y)
 	case 'v': // 플레이어 축소 / 확대
 		player.changeSize();
 		client.SendPlayerInfo();
-		if (not plSizeChange)
-			plSizeChange = true;
-		else
-			plSizeChange = false;
 		break;
 	case '1':
 		cameraMode = FIRST_PERSON;
@@ -321,7 +317,6 @@ void reset()
 	initCamera();
 	player.clear();
 	wall.WallReset();
-	plSizeChange = false;
 	hp = 0;
 	hpBarSet[0] = hpBarSet[1] = false;
 
@@ -375,6 +370,9 @@ void initCamera()
 
 GLvoid update()
 {
+	// 수신 스레드가 받아둔 패킷을 렌더 스레드에서 적용
+	client.ProcessPackets();
+
 	if (1 == screen.GetStatus() or 4 == screen.GetStatus() or 5 == screen.GetStatus())
 		wallUpdate();
 
@@ -413,58 +411,7 @@ void wallUpdate()
 		camera.setCamera(shaderProgramID, 0, cameraMode, player.getPos());
 	}
 
-	if (not wall.emptyIdx.empty()) // 충돌처리 하는 로직이 들어있음
-	{
-		if (not player.crashOnce and 1.25f < wall.getCube(wall.emptyIdx[0].x, wall.emptyIdx[0].y).getPos().z) {
-			for (int i{}; i < wall.emptyIdx.size(); ++i) {
-				if ((player.getPos().x/*-0.01f*/ >= wall.emptyIdx[i].y * 0.3333f - 0.5f
-					and player.getPos().x + 0.13f <= wall.emptyIdx[i].y * 0.3333f + 0.3333f - 0.5f)//pl==cube
-
-					or (player.getPos().x + 0.13f > wall.emptyIdx[i].y * 0.3333f - 0.5f
-						and player.getPos().x/*-0.01f*/ < wall.emptyIdx[i].y * 0.3333f + 0.3333f - 0.5f)) {
-
-					// cur_idx 1 ~ 9 1 단계
-					if (0 == (wall.cur_idx) / 10) {
-
-						++wall.crashCnt;
-						player.crashOnce = true;
-						client.BlockCollision();
-						break;
-					}
-					else if (1 == (wall.cur_idx) / 10) // cur_idx 10 ~ 19 2단계
-					{
-						if (not(1 == player.getColor().x and 0 == wall.emptyIdx[i].x
-							or 1 == player.getColor().y and 1 == wall.emptyIdx[i].x
-							or 1 == player.getColor().z and 2 == wall.emptyIdx[i].x)) {
-
-							++wall.crashCnt;
-							player.crashOnce = true;
-							client.BlockCollision();
-							break;
-						}
-					}
-					else if (2 == (wall.cur_idx) / 10) { // cur_idx 20 ~ 29 3단계
-						if (0 == wall.emptyIdx[i].x and not plSizeChange
-							or 1 == wall.emptyIdx[i].x) {
-
-							++wall.crashCnt;
-							player.crashOnce = true;
-							client.BlockCollision();
-							break;
-						}
-
-					}
-				}
-
-			}
-		}
-	}
-
-	if (not wall.emptyIdx.empty() and 1.3f < wall.getCube(wall.emptyIdx[0].x, wall.emptyIdx[0].y).getPos().z)
-	{
-		//player.crashOnce = false;
-		//wall.emptyIdx.clear();
-	}
+	// 충돌 판정은 서버가 담당 -> Client::CollisionResultReceive 에서 결과(hp, 맞은 플레이어)를 반영
 }
 
 

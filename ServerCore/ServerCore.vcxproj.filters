@@ -36,6 +36,9 @@
     <ClInclude Include="ThreadManager.h">
       <Filter>ThreadManager</Filter>
     </ClInclude>
+    <ClInclude Include="GameRules.h">
+      <Filter>Server</Filter>
+    </ClInclude>
     <ClInclude Include="ServerManager.h">
       <Filter>Server</Filter>
     </ClInclude>

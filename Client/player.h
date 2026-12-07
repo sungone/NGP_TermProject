@@ -24,6 +24,7 @@ public:
 	void render(GLuint shaderProgramID) override;
 	void initBuf();
 	void clear();
+	void SetStartPosX(float x); // 게임 시작 시 ID별 시작 위치로 이동
 
 	// 플레이어 이동
 	void moveLeft();
